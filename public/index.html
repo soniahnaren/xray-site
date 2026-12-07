@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chest X-ray triage</title>
+<meta name="description" content="Research prototype that ranks chest X-rays so the ones that look most serious are read first. Decision support only.">
+<style>
+:root{
+  --bg:#171717; --card:#262626; --card-2:#2d2d2d; --line:#3d3d3d;
+  --text:#f2f2f2; --muted:#a8a8a8; --dim:#8a8a8a; --accent:#5aa7ff;
+  --bad:#e5484d; --bad-bg:rgba(229,72,77,.18); --bad-text:#f4898c;
+  --ok:#3fb27f; --ok-bg:rgba(63,178,127,.18); --ok-text:#7fd9ae;
+  --warn:#e0a526; --warn-bg:rgba(224,165,38,.16); --warn-text:#f0c45f;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:940px;margin:0 auto;padding:20px 16px 40px}
+.banner{border-radius:14px;padding:14px 18px;margin-bottom:14px;background:var(--warn-bg);color:var(--warn-text);border:1px solid rgba(224,165,38,.3)}
+.banner b{color:#ffd978}
+.card{background:var(--card);border-radius:20px;padding:30px 34px 34px;position:relative}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px}
+.title{display:flex;align-items:center;gap:12px;font-size:20px;font-weight:600}
+.title svg{width:26px;height:26px;color:var(--accent)}
+.btn{display:inline-flex;align-items:center;gap:10px;background:transparent;color:var(--text);border:1px solid #555;border-radius:12px;padding:11px 18px;font:inherit;cursor:pointer;transition:background .15s,border-color .15s}
+.btn:hover:not(:disabled){background:#333;border-color:#777}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn svg{width:18px;height:18px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.menu{position:absolute;top:12px;right:12px}
+.menu-btn{width:38px;height:38px;border-radius:10px;border:0;background:#1d1d1d;color:var(--text);cursor:pointer;display:grid;place-items:center}
+.menu-btn:hover{background:#111}
+.pop{position:absolute;right:0;top:44px;background:#1d1d1d;border:1px solid var(--line);border-radius:12px;padding:6px;min-width:200px;z-index:5;display:none}
+.pop.open{display:block}
+.pop button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--text);font:inherit;padding:9px 12px;border-radius:8px;cursor:pointer}
+.pop button:hover{background:#2b2b2b}
+.panel{border:1px solid var(--line);border-radius:18px;padding:26px 28px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.lbl{color:var(--muted);font-size:15px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.view{position:relative;border-radius:12px;overflow:hidden;background:#0b0b0b;aspect-ratio:4/5;width:100%;display:grid;place-items:center}
+.view img{width:100%;height:100%;object-fit:contain;display:block}
+.view.drag{outline:2px dashed var(--accent);outline-offset:-6px}
+.drop{text-align:center;color:var(--muted);padding:24px;cursor:pointer;width:100%;height:100%;display:grid;place-content:center;gap:8px;border:0;background:none;font:inherit}
+.drop svg{width:34px;height:34px;margin:0 auto;color:var(--dim)}
+.drop b{color:var(--text);font-weight:600}
+.spin{position:absolute;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;color:var(--text)}
+.spin i{width:30px;height:30px;border-radius:50%;border:3px solid #555;border-top-color:var(--accent);animation:sp .8s linear infinite;display:block;margin:0 auto 10px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.toggle{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);cursor:pointer;user-select:none}
+.toggle input{accent-color:var(--accent)}
+.pill{display:inline-block;padding:9px 18px;border-radius:12px;font-size:16px;border:1px solid transparent}
+.pill.bad{background:var(--bad-bg);color:var(--bad-text);border-color:rgba(229,72,77,.25)}
+.pill.ok{background:var(--ok-bg);color:var(--ok-text);border-color:rgba(63,178,127,.25)}
+.pill.warn{background:var(--warn-bg);color:var(--warn-text);border-color:rgba(224,165,38,.25)}
+.pill.idle{background:#303030;color:var(--muted)}
+.conf{margin-top:22px}
+.conf-row{display:flex;justify-content:space-between;color:var(--muted);margin-bottom:8px}
+.conf-row b{color:var(--text);font-weight:600}
+.track{height:7px;background:#3a3a3a;border-radius:99px;overflow:hidden}
+.fill{height:100%;border-radius:99px;background:var(--bad);width:0;transition:width .5s ease}
+.fill.ok{background:var(--ok)} .fill.warn{background:var(--warn)}
+.note{margin-top:18px;background:var(--card-2);border-radius:12px;padding:15px 18px;display:flex;gap:12px;color:#d6d6d6}
+.note svg{flex:0 0 20px;width:20px;height:20px;color:var(--muted);margin-top:2px}
+.note.warn{background:var(--warn-bg);color:var(--warn-text)}
+.note.warn svg{color:var(--warn-text)}
+.probs{margin-top:18px;display:grid;gap:7px;font-size:13px;color:var(--muted)}
+.prow{display:grid;grid-template-columns:96px 1fr 44px;gap:10px;align-items:center}
+.prow .t{height:5px;background:#3a3a3a;border-radius:9px;overflow:hidden}
+.prow .t i{display:block;height:100%;background:#7b7b7b;border-radius:9px}
+.prow.top .t i{background:var(--accent)} .prow.top{color:var(--text)}
+.prow span:last-child{text-align:right}
+.chips{margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.chip{border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+.chip.High{color:var(--bad-text);border-color:rgba(229,72,77,.4)}
+.chip.Medium{color:var(--warn-text);border-color:rgba(224,165,38,.4)}
+.chip.Routine{color:var(--ok-text);border-color:rgba(63,178,127,.4)}
+.rt{display:flex;flex-direction:column;min-width:0}
+.spacer{flex:1;min-height:18px}
+.disc{color:var(--muted);font-size:13.5px}
+.work{margin-top:22px}
+.work h2{font-size:16px;font-weight:600;margin:0 0 4px}
+.work p{margin:0 0 12px;color:var(--muted);font-size:13.5px}
+.rows{display:grid;gap:8px}
+.row{display:grid;grid-template-columns:48px minmax(0,1fr) auto auto;gap:14px;align-items:center;background:var(--card-2);border:1px solid transparent;border-radius:12px;padding:8px 14px 8px 8px;cursor:pointer;text-align:left;color:inherit;font:inherit;width:100%}
+.row:hover{border-color:#555}
+.row[aria-current=true]{border-color:var(--accent)}
+.row img,.row .ph{width:48px;height:48px;border-radius:8px;object-fit:cover;background:#0b0b0b;display:block}
+.row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .sub{font-size:12.5px;color:var(--muted)}
+.row .pa{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;text-align:right}
+.fine{margin-top:18px;color:var(--dim);font-size:13px}
+@media (max-width:720px){
+  .card{padding:22px 16px;border-radius:16px}
+  .panel{grid-template-columns:1fr;padding:16px;gap:20px}
+  .head{flex-wrap:wrap;padding-right:44px}
+  .row{grid-template-columns:48px minmax(0,1fr) auto}
+  .row .pa{display:none}
+}
+</style>
+
+<main class="wrap">
+  <div class="banner" id="banner" hidden></div>
+
+  <div class="card">
+    <div class="menu">
+      <button class="menu-btn" id="menuBtn" aria-label="More options" aria-haspopup="true" aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+      </button>
+      <div class="pop" id="pop"><button id="clearBtn">Clear all scans</button></div>
+    </div>
+
+    <div class="head">
+      <h1 class="title" style="margin:0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v9"/><path d="M9 8c-3 0-6 5-6 10 0 2 1.5 3 3.5 2.5C8.5 20 9 18 9 16V8z"/><path d="M15 8c3 0 6 5 6 10 0 2-1.5 3-3.5 2.5C15.5 20 15 18 15 16V8z"/></svg>
+        Chest X-ray triage
+      </h1>
+      <button class="btn" id="uploadBtn" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        Upload X-ray
+      </button>
+      <input type="file" id="file" accept="image/png,image/jpeg,image/bmp,image/webp,image/tiff" multiple hidden>
+    </div>
+
+    <div class="panel">
+      <div>
+        <div class="lbl"><span>Uploaded scan + model focus (CAM)</span>
+          <label class="toggle" id="toggleWrap" hidden><input type="checkbox" id="heatToggle" checked> Heat map</label>
+        </div>
+        <div class="view" id="view">
+          <button class="drop" id="drop" type="button" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+            <span><b>Drop chest X-rays here</b><br>or click to choose. PNG or JPG, up to 20 at a time.</span>
+          </button>
+          <img id="img" alt="" hidden>
+          <div class="spin" id="spin" hidden><div><i></i><span>Analysing…</span></div></div>
+        </div>
+      </div>
+
+      <div class="rt">
+        <div class="lbl" style="margin-bottom:10px"><span>Classification</span></div>
+        <div><span class="pill idle" id="pill">No scan yet</span></div>
+
+        <div class="conf">
+          <div class="conf-row"><span>Confidence</span><b id="confVal">–</b></div>
+          <div class="track"><div class="fill" id="fill"></div></div>
+        </div>
+
+        <div class="note" id="note" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".6" fill="currentColor"/></svg>
+          <span id="noteTxt"></span>
+        </div>
+        <div id="warns"></div>
+        <div class="probs" id="probs"></div>
+        <div class="chips" id="chips"></div>
+
+        <div class="spacer"></div>
+        <div class="disc">Decision support only. Confirm with a radiologist.</div>
+      </div>
+    </div>
+
+    <section class="work" id="work" hidden aria-labelledby="wh">
+      <h2 id="wh">Worklist</h2>
+      <p>Sorted by chance of an abnormal finding, highest first. Select a scan to open it.</p>
+      <div class="rows" id="rows"></div>
+    </section>
+
+    <p class="fine">Research prototype, not a medical device. Images are processed in memory on the server and are not stored. Heat maps show where the model looked, not a confirmed finding.</p>
+  </div>
+</main>
+
+<script>
+(() => {
+  const API = "/api";
+  const MAX_FILES = 20, MAX_SIDE = 1024;
+  const $ = id => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+  let items = [], selected = null, nextId = 1, working = false, ready = false;
+
+  // ---------- server status ----------
+  function banner(html) { const b = $("banner"); b.hidden = !html; b.replaceChildren(); if (html) b.append(...html); }
+  function setReady(ok) { ready = ok; $("uploadBtn").disabled = !ok; $("drop").disabled = !ok; }
+  async function checkServer() {
+    try {
+      const r = await fetch(API + "/health", { cache: "no-store" });
+      const d = await r.json();
+      if (!d.model_loaded) {
+        const b = el("b", null, "No trained model is installed on this server. ");
+        banner([b, document.createTextNode("Add model/model.onnx, labels.json and cam_weights.npy (see the README) and redeploy. Uploads are disabled until then.")]);
+        setReady(false);
+      } else { banner(null); setReady(true); }
+    } catch {
+      banner([el("b", null, "Cannot reach the analysis server. "), document.createTextNode("Run the site with python api/index.py or deploy it, then reload.")]);
+      setReady(false);
+    }
+  }
+
+  // ---------- upload + client-side downscale ----------
+  async function shrink(file) {
+    try {
+      const bmp = await createImageBitmap(file);
+      const s = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      return await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error("encode")), "image/jpeg", 0.92));
+    } catch {
+      if (file.size <= 4 * 1024 * 1024) return file; // let the server try
+      throw new Error("This image could not be read in the browser and is too large to send as is.");
+    }
+  }
+
+  function addFiles(list) {
+    const files = [...list];
+    if (!ready || !files.length) return;
+    const room = MAX_FILES - items.length;
+    files.slice(0, Math.max(room, 0)).forEach(f => {
+      const it = { id: nextId++, name: f.name, file: f, status: "queued", result: null, error: null };
+      if (/\.dcm$/i.test(f.name)) { it.status = "error"; it.error = "DICOM files are not supported yet. Export to PNG or JPG first."; }
+      else if (!/^image\//.test(f.type) && !/\.(png|jpe?g|bmp|webp|tiff?)$/i.test(f.name)) { it.status = "error"; it.error = "This is not an image file."; }
+      items.push(it);
+    });
+    if (files.length > room) banner([document.createTextNode(`Only ${MAX_FILES} scans fit in one worklist. ${files.length - Math.max(room,0)} file(s) were skipped.`)]);
+    if (selected == null && items.length) selected = items[0].id;
+    render(); run();
+  }
+
+  async function run() {
+    if (working) return; working = true;
+    for (;;) {
+      const it = items.find(i => i.status === "queued");
+      if (!it) break;
+      it.status = "processing"; render();
+      try {
+        const blob = await shrink(it.file);
+        const fd = new FormData(); fd.append("image", blob, "scan.jpg");
+        const r = await fetch(API + "/predict", { method: "POST", body: fd });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.message || "The server returned an error (" + r.status + ").");
+        it.result = d; it.status = "done";
+      } catch (e) {
+        it.status = "error"; it.error = e.message || "Upload failed.";
+      }
+      it.file = null; // free memory
+      render();
+    }
+    working = false;
+  }
+
+  // ---------- rendering ----------
+  const rank = it => it.status === "done" ? 0 : (it.status === "processing" || it.status === "queued") ? 1 : 2;
+  function sorted() {
+    return [...items].sort((a, b) => rank(a) - rank(b) ||
+      (b.result?.abnormal_probability ?? 0) - (a.result?.abnormal_probability ?? 0) || a.id - b.id);
+  }
+  function tone(r) { return r.low_confidence ? "warn" : r.is_normal ? "ok" : "bad"; }
+  function nice(label) {
+    const n = label.replace(/_/g, " ");
+    return /^(tb|covid)/i.test(n) ? n.toUpperCase().replace("COVID 19", "COVID-19") : n.charAt(0).toUpperCase() + n.slice(1);
+  }
+  function pretty(label, r) { return r.is_normal ? nice(label) : nice(label) + " suspected"; }
+
+  function render() {
+    const cur = items.find(i => i.id === selected);
+    const showImg = cur && cur.status === "done";
+    $("drop").hidden = !!cur;
+    $("spin").hidden = !(cur && cur.status === "processing");
+    $("toggleWrap").hidden = !showImg;
+    const img = $("img");
+    img.hidden = !showImg;
+    if (showImg) {
+      const heat = $("heatToggle").checked;
+      img.src = "data:image/jpeg;base64," + (heat ? cur.result.overlay_jpeg_b64 : cur.result.image_jpeg_b64);
+      img.alt = heat ? "X-ray with model focus heat map" : "X-ray";
+    }
+
+    const pill = $("pill"), fill = $("fill");
+    $("warns").replaceChildren(); $("probs").replaceChildren(); $("chips").replaceChildren(); $("note").hidden = true;
+    fill.style.width = "0"; fill.className = "fill";
+
+    if (!cur) { pill.className = "pill idle"; pill.textContent = "No scan yet"; $("confVal").textContent = "–"; }
+    else if (cur.status === "queued" || cur.status === "processing") { pill.className = "pill idle"; pill.textContent = cur.status === "queued" ? "Waiting…" : "Analysing…"; $("confVal").textContent = "–"; }
+    else if (cur.status === "error") {
+      pill.className = "pill warn"; pill.textContent = "Cannot analyse this file"; $("confVal").textContent = "–";
+      $("warns").append(noteBox(cur.error, true));
+    } else {
+      const r = cur.result, t = tone(r);
+      pill.className = "pill " + t;
+      pill.textContent = r.low_confidence ? "Uncertain: " + pretty(r.label, r) : pretty(r.label, r);
+      $("confVal").textContent = Math.round(r.confidence) + "%";
+      fill.className = "fill " + (t === "bad" ? "" : t); fill.style.width = r.confidence + "%";
+      $("noteTxt").textContent = r.note; $("note").hidden = false;
+      r.warnings.forEach(w => $("warns").append(noteBox(w, true)));
+      const top = Object.entries(r.probabilities).sort((a, b) => b[1] - a[1]);
+      top.forEach(([k, v], i) => {
+        const row = el("div", "prow" + (i === 0 ? " top" : ""));
+        const bar = el("div", "t"), fi = el("i"); fi.style.width = v + "%"; bar.append(fi);
+        row.append(el("span", null, nice(k)), bar, el("span", null, v.toFixed(0) + "%"));
+        $("probs").append(row);
+      });
+      $("chips").append(el("span", "chip " + r.priority, "Triage priority: " + r.priority),
+        el("span", "chip", "Abnormal: " + Math.round(r.abnormal_probability) + "%"),
+        el("span", "chip", "Model " + r.model_version));
+    }
+
+    // worklist
+    $("work").hidden = items.length === 0;
+    const rows = $("rows"); rows.replaceChildren();
+    sorted().forEach(it => {
+      const b = el("button", "row"); b.type = "button"; b.setAttribute("aria-current", String(it.id === selected));
+      if (it.result) { const im = el("img"); im.alt = ""; im.src = "data:image/jpeg;base64," + it.result.image_jpeg_b64; b.append(im); } else b.append(el("div", "ph"));
+      const mid = el("div"); mid.append(el("div", "nm", it.name));
+      mid.append(el("div", "sub", it.status === "done" ? pretty(it.result.label, it.result) + " · " + Math.round(it.result.confidence) + "% confident"
+        : it.status === "error" ? it.error : it.status === "processing" ? "Analysing…" : "Waiting…"));
+      b.append(mid, el("span", "pa", it.result ? Math.round(it.result.abnormal_probability) + "% abnormal" : ""));
+      b.append(it.result ? el("span", "chip " + it.result.priority, it.result.priority) : el("span", "chip", it.status === "error" ? "Error" : "…"));
+      b.onclick = () => { selected = it.id; render(); };
+      rows.append(b);
+    });
+  }
+  function noteBox(text, warn) {
+    const n = el("div", "note" + (warn ? " warn" : "")); n.style.marginTop = "12px";
+    n.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5"/><circle cx="12" cy="18" r=".6" fill="currentColor"/></svg>';
+    n.append(el("span", null, text)); return n;
+  }
+
+  // ---------- events ----------
+  $("uploadBtn").onclick = () => $("file").click();
+  $("drop").onclick = () => $("file").click();
+  $("file").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+  $("heatToggle").onchange = render;
+  const view = $("view");
+  ["dragenter", "dragover"].forEach(ev => view.addEventListener(ev, e => { e.preventDefault(); view.classList.add("drag"); }));
+  ["dragleave", "drop"].forEach(ev => view.addEventListener(ev, e => { e.preventDefault(); view.classList.remove("drag"); }));
+  view.addEventListener("drop", e => addFiles(e.dataTransfer.files));
+  const mb = $("menuBtn"), pop = $("pop");
+  mb.onclick = e => { e.stopPropagation(); const o = pop.classList.toggle("open"); mb.setAttribute("aria-expanded", o); };
+  document.addEventListener("click", () => { pop.classList.remove("open"); mb.setAttribute("aria-expanded", "false"); });
+  $("clearBtn").onclick = () => { items = []; selected = null; render(); checkServer(); };
+
+  render(); checkServer();
+})();
+</script>
+</body>
+</html>

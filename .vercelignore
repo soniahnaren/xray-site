@@ -1,0 +1,4 @@
+data/
+training/
+tests/
+.pytest_cache/

@@ -91,7 +91,7 @@ vercel            # first run: log in and accept defaults
 vercel --prod
 ```
 
-`vercel.json` already routes `/api/*` to the Flask function and includes `triage/` and `model/` in it. `model.onnx` for DenseNet121 is about 30 MB, which fits Vercel's function size limit together with OpenCV and NumPy. Vercel rejects request bodies above about 4.5 MB, so the page shrinks each image to at most 1024 px in the browser before upload. The model only looks at 224 px, so this loses nothing it uses.
+Vercel detects the Flask app in `api/index.py` and serves `/api/*` from it; `vercel.json` includes `triage/` and `model/` in it. `model.onnx` for DenseNet121 is about 30 MB, which fits Vercel's function size limit together with OpenCV and NumPy. Vercel rejects request bodies above about 4.5 MB, so the page shrinks each image to at most 1024 px in the browser before upload. The model only looks at 224 px, so this loses nothing it uses.
 
 If you outgrow Vercel (bigger models, many users), run the same Flask app on Render, Railway or a Hugging Face Space and point `API` in `public/index.html` to it.
 
